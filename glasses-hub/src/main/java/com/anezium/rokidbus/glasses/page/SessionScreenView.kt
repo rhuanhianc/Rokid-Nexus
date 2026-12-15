@@ -9,7 +9,9 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.anezium.rokidbus.glasses.session.IconPlace
 import com.anezium.rokidbus.glasses.session.IconRef
+import com.anezium.rokidbus.glasses.session.Tile
 import com.anezium.rokidbus.glasses.session.MapSize
 import com.anezium.rokidbus.glasses.session.MapView
 import com.anezium.rokidbus.glasses.session.ScreenBlock
@@ -298,6 +300,9 @@ internal class SessionScreenView(
 
     private companion object {
         const val HEADER_TITLE_PX = 13f
+        const val CLOCK_PX = 48f
+        const val TILE_HEIGHT_PX = 92
+        const val TILE_ICON_PX = 34
         /** The cover on a media card: a mark, not a poster; the title stays the card's figure. */
         const val ARTWORK_PX = 48
         /** About 30 frames a second while the full map moves, and none once it rests. */
@@ -309,7 +314,8 @@ internal class SessionScreenView(
     private fun paramsFor(block: ScreenBlock): SessionViewport.Params = when (block) {
         is ScreenBlock.Document -> SessionViewport.Params(fill = true, side = PageStyle.TEXT_SIDE_PX)
         is ScreenBlock.Conversation, is ScreenBlock.Image -> SessionViewport.Params(fill = true)
-        is ScreenBlock.Text, is ScreenBlock.Fact, is ScreenBlock.Maneuver -> SessionViewport.Params(side = PageStyle.TEXT_SIDE_PX)
+        is ScreenBlock.Text, is ScreenBlock.Fact, is ScreenBlock.Maneuver, is ScreenBlock.Clock ->
+            SessionViewport.Params(side = PageStyle.TEXT_SIDE_PX)
         is ScreenBlock.Progress -> SessionViewport.Params(side = 140)
         is ScreenBlock.Map -> if (block.size == MapSize.FULL) SessionViewport.Params(fill = true, side = 0) else SessionViewport.Params()
         else -> SessionViewport.Params()
@@ -329,6 +335,46 @@ internal class SessionScreenView(
         is ScreenBlock.Maneuver -> LauncherBlocks.maneuver(context, icons, block, if (chromeless) ManeuverScale.FULL else ManeuverScale.PAGE)
         is ScreenBlock.Map -> LauncherBlocks.map(context, block)
         is ScreenBlock.Ribbon -> LauncherBlocks.ribbon(context, block)
+        is ScreenBlock.Clock -> clock(block)
+        is ScreenBlock.Tiles -> tiles(block)
+    }
+
+    private fun clock(block: ScreenBlock.Clock): View = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.BOTTOM
+        setPadding(0, 10, 0, 6)
+        // The figure keeps its font padding: at this size the digits' tops pass the line box.
+        addView(PageStyle.text(context, block.time, CLOCK_PX, PageStyle.phosphor, PageStyle.mono, maxLines = 1).apply { includeFontPadding = true })
+        addView(
+            PageStyle.text(context, block.date, PageStyle.ASIDE_PX, PageStyle.ink, PageStyle.sans, maxLines = 2).apply { setPadding(16, 0, 0, 8) },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
+        )
+    }
+
+    /** Tiles share the width in [ScreenBlock.Tiles.columns] equal slots, so every row lines up. */
+    private fun tiles(block: ScreenBlock.Tiles): View = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        for (slot in 0 until block.columns) {
+            val tile = block.tiles.getOrNull(slot)
+            val view = if (tile == null) View(context) else tile(tile)
+            addView(view, LayoutParams(0, TILE_HEIGHT_PX, 1f).apply { if (slot > 0) leftMargin = PageStyle.GAP_PX })
+        }
+    }
+
+    private fun tile(tile: Tile): View = LinearLayout(context).apply {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER
+        background = PageStyle.outlined(tile.selected)
+        setPadding(6, 6, 6, 6)
+        val tone = if (tile.selected && tile.enabled) IconTone.BRIGHT else IconTone.REST
+        val icon = iconView(context, icons, tile.icon ?: IconRef.Place(IconPlace.GRID), tone, TILE_ICON_PX)
+        icon?.let { addView(it, LayoutParams(TILE_ICON_PX, TILE_ICON_PX).apply { bottomMargin = 6 }) }
+        val color = when {
+            !tile.enabled -> PageStyle.muted
+            tile.selected -> PageStyle.phosphor
+            else -> PageStyle.ink
+        }
+        addView(PageStyle.text(context, tile.label, PageStyle.CAPTION_PX, color, PageStyle.sans, maxLines = 1).apply { gravity = Gravity.CENTER })
     }
 
     /**

@@ -28,6 +28,9 @@ import com.anezium.rokidbus.glasses.input.LauncherBackendSelection
 import com.anezium.rokidbus.glasses.input.RawKeyEvent
 import com.anezium.rokidbus.glasses.input.RoutedIntent
 import com.anezium.rokidbus.glasses.session.HistoryEntry
+import com.anezium.rokidbus.glasses.session.HomeLayout
+import com.anezium.rokidbus.glasses.session.ScrollAccelerator
+import com.anezium.rokidbus.glasses.session.SessionLayout
 import com.anezium.rokidbus.glasses.session.HostScreen
 import com.anezium.rokidbus.glasses.page.SessionScreenView
 import com.anezium.rokidbus.glasses.session.ActivityFeed
@@ -1458,6 +1461,9 @@ internal object NexusSession {
     private var renderedVisible: List<String> = emptyList()
     private var renderedTop: Pair<Int, String>? = null
     private val timeFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+    private val dateFormat = java.text.SimpleDateFormat("EEEE\nd MMMM", java.util.Locale.getDefault())
+    private val drawerScroll = ScrollAccelerator()
+    private const val CLOCK_REFRESH_MS = 30_000L
 
     /** The user's quick-action approvals as the phone last sent them; none until it does. */
     private val quickPolicy = QuickPolicyState()
@@ -1542,13 +1548,21 @@ internal object NexusSession {
     fun onServiceConnected(service: AccessibilityService) {
         runOnMain {
             appContext = service.applicationContext
+            SessionLayoutPreference.load(service.applicationContext)
+            main.removeCallbacks(clockTick)
+            main.postDelayed(clockTick, CLOCK_REFRESH_MS)
             favourites.restore(storedFavourites(service.applicationContext))
             host = SessionHost(
                 SessionOverlayWindow(service) { event -> dispatch(event) },
                 abort = { dispatch(SessionEvent.Abort) },
                 log = ::log,
                 screens = { state, status ->
-                    screens.screen(state, status, runner.model.generation, CommandFacts.of(runner.model))
+                    val now = System.currentTimeMillis()
+                    HomeLayout.apply(
+                        SessionLayoutPreference.current, state,
+                        screens.screen(state, status, runner.model.generation, CommandFacts.of(runner.model)),
+                        formatTime(now), dateFormat.format(java.util.Date(now)),
+                    )
                 },
             )
             noticeUnsubscribe?.invoke()
@@ -1933,7 +1947,26 @@ internal object NexusSession {
     }
 
     fun dispatch(event: SessionEvent) {
-        runOnMain { runner.dispatch(event) }
+        runOnMain {
+            if (event is SessionEvent.Step && SessionLayoutPreference.current == SessionLayout.HOME && HomeLayout.drawerShown(runner.state)) {
+                // The reducer takes one item per step; a quick run over the grid is several of them.
+                repeat(drawerScroll.steps(event.delta, event.nowMs)) { runner.dispatch(event) }
+            } else {
+                runner.dispatch(event)
+            }
+        }
+    }
+
+    /** Draws the settled state again: a layout change, or the home's clock turning over. */
+    fun redraw() {
+        runOnMain { renderedState?.let { host?.render(it, status) } }
+    }
+
+    private val clockTick = object : Runnable {
+        override fun run() {
+            if (SessionLayoutPreference.current == SessionLayout.HOME && runner.state is SessionState.Root) redraw()
+            main.postDelayed(this, CLOCK_REFRESH_MS)
+        }
     }
 
     private fun runOnMain(block: () -> Unit) {

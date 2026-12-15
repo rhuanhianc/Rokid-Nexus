@@ -64,9 +64,24 @@ internal enum class TextRole {
     TITLE,
 }
 
+/** One tile of a [ScreenBlock.Tiles] row: what a row of the list layout was, drawn as an icon. */
+internal data class Tile(
+    val key: String,
+    val label: String,
+    val icon: IconRef?,
+    val selected: Boolean,
+    val enabled: Boolean = true,
+)
+
 /** One block of the viewport, top to bottom. [key] names it across renders. */
 internal sealed interface ScreenBlock {
     val key: String
+
+    /** The home layout's clock: the time as a large figure and the date beside it. */
+    data class Clock(override val key: String, val time: String, val date: String) : ScreenBlock
+
+    /** A row of up to [columns] icon tiles; a short row keeps the tiles their full-row width. */
+    data class Tiles(override val key: String, val tiles: List<Tile>, val columns: Int) : ScreenBlock
 
     /**
      * A root card: fixed lines, fixed size, whatever its values become. [tertiary] is a third,
@@ -1133,6 +1148,7 @@ internal class SessionScreens(
         is ScreenBlock.Row -> selected
         is ScreenBlock.Card -> selected
         is ScreenBlock.Map -> selected
+        is ScreenBlock.Tiles -> tiles.any { it.selected }
         else -> false
     }
 
