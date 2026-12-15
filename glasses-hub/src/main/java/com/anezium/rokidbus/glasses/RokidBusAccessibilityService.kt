@@ -1782,7 +1782,7 @@ internal object NexusSession {
 
     private fun formatTime(wallMs: Long): String = timeFormat.format(java.util.Date(wallMs))
 
-    /** G6: Nexus plugins then native apps, as the shipped launcher merges them, each with a stable key. */
+    /** G6: Nexus plugins, native apps, then the Rokid screens, each with a stable key. */
     private fun applications(): List<AppEntry> {
         val context = appContext ?: return emptyList()
         val nativeApps = runCatching { NativeAppsController.discover(context) }.getOrDefault(emptyList())
@@ -1803,6 +1803,8 @@ internal object NexusSession {
                 is LauncherMenuEntry.NativeApp ->
                     AppEntry(entry.stableId, entry.displayName, AppKind.NATIVE, icon = IconRef.Native(entry.entry.packageName))
             }
+        } + RokidScreens.available(context).map {
+            AppEntry(RokidScreens.key(it), it.label, AppKind.NATIVE, icon = IconRef.Glyph(it.glyph))
         }
     }
 
@@ -2049,6 +2051,7 @@ internal object NexusSession {
                 context == null -> false
                 effect.key.startsWith(NATIVE_PREFIX) ->
                     NativeAppsController.launch(context, effect.key.removePrefix(NATIVE_PREFIX)) == null
+                effect.key.startsWith(RokidScreens.KEY_PREFIX) -> RokidScreens.launch(context, effect.key)
                 effect.key.startsWith(PLUGIN_PREFIX) -> {
                     val id = effect.key.removePrefix(PLUGIN_PREFIX)
                     launcherEntries.any { it.id == id } && !GlassesHub.launcherEntryOpensSurface(id) &&

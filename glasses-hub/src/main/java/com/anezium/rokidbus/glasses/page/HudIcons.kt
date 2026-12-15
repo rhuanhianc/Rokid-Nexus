@@ -73,6 +73,11 @@ internal object HudGlyphs {
     private val paths = mapOf(
         OPEN_APP to "M14,4 h6 v6 M20,4 l-9,9 M18,14 v5 a1,1 0 0,1 -1,1 h-12 a1,1 0 0,1 -1,-1 v-12 a1,1 0 0,1 1,-1 h5",
         HAND_OVER to "M4,12 h15 M13,6 l6,6 -6,6",
+        // The Rokid screens of the Applications catalog with no mark in the shared vocabulary.
+        "translate" to "M4,5 h9 M8.5,3 v2 M6,5 c1,4 4,7 7,8 M11,5 c-1,4 -4,7 -7,8 M13,21 l4,-10 4,10 M14.5,17 h5",
+        "teleprompter" to "M4,5 h16 M4,9 h16 M4,13 h10 M4,17 h12",
+        "gallery" to "M4,5 h16 v14 h-16 z M4,16 l5,-5 4,4 3,-3 4,4",
+        "settings" to "M4,7 h10 M18,7 h2 M4,17 h2 M10,17 h10 M16,5 v4 M8,15 v4",
     )
 
     /**
