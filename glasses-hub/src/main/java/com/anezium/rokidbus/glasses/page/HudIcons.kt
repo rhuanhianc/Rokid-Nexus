@@ -78,6 +78,12 @@ internal object HudGlyphs {
         "teleprompter" to "M4,5 h16 M4,9 h16 M4,13 h10 M4,17 h12",
         "gallery" to "M4,5 h16 v14 h-16 z M4,16 l5,-5 4,4 3,-3 4,4",
         "settings" to "M4,7 h10 M18,7 h2 M4,17 h2 M10,17 h10 M16,5 v4 M8,15 v4",
+        // The home layout's own marks: its status line and its drawer tools.
+        "link" to "M10,14 a4,4 0 0,0 5.7,0 l3,-3 a4,4 0 0,0 -5.7,-5.7 l-1,1 M14,10 a4,4 0 0,0 -5.7,0 l-3,3 a4,4 0 0,0 5.7,5.7 l1,-1",
+        "link-off" to "M10,14 a4,4 0 0,0 5.7,0 l3,-3 a4,4 0 0,0 -5.7,-5.7 l-1,1 M14,10 a4,4 0 0,0 -5.7,0 l-3,3 a4,4 0 0,0 5.7,5.7 l1,-1 M4,4 l16,16",
+        "battery" to "M3,8 h16 v8 h-16 z M21,11 v2 M5,10 h9 v4 h-9 z",
+        "home-jump" to "M11,4 a7,7 0 1,0 0.01,0 M16,16 l5,5",
+        "home-pin" to "M9,3 h6 l-1,6 3,3 h-10 l3,-3 z M12,12 v9",
     )
 
     /**

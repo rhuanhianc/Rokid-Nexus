@@ -36,6 +36,12 @@ internal class SessionViewport(context: Context) : ViewGroup(context) {
     var whole: List<View> = emptyList()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /** A thin bar at the right edge showing where the column is, with a tick at each of [marks]. */
+    var scrollbar = false
+    var marks: List<View> = emptyList()
+    private var contentHeight = 0
+    private val barPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
     /** How far the column is moved up; kept across renders so a still-visible focus does not jump. */
     var offset = 0
         private set
@@ -86,11 +92,39 @@ internal class SessionViewport(context: Context) : ViewGroup(context) {
             if (focusBottom - offset > height) offset = focusBottom - height
         }
         offset = offset.coerceIn(0, (y - height).coerceAtLeast(0))
+        contentHeight = y
         for (index in 0 until childCount) {
             val child = getChildAt(index)
             val side = paramsOf(child).side
             child.layout(side, tops[index] - offset, side + child.measuredWidth, tops[index] - offset + child.measuredHeight)
         }
+    }
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        if (scrollbar && contentHeight > height && height > 0) drawScrollbar(canvas)
+    }
+
+    private fun drawScrollbar(canvas: android.graphics.Canvas) {
+        val x = width - SCROLLBAR_INSET_PX
+        val track = height.toFloat()
+        barPaint.color = PageStyle.outline
+        canvas.drawRoundRect(x, 0f, x + SCROLLBAR_PX, track, 3f, 3f, barPaint)
+        barPaint.color = PageStyle.dim
+        for (mark in marks) {
+            if (mark.parent !== this) continue
+            val at = (mark.top + offset) / contentHeight.toFloat() * track
+            canvas.drawRect(x - 3, at, x + SCROLLBAR_PX + 3, at + 2, barPaint)
+        }
+        val thumb = (track * height / contentHeight).coerceAtLeast(24f)
+        val top = offset / (contentHeight - height).toFloat() * (track - thumb)
+        barPaint.color = PageStyle.phosphor
+        canvas.drawRoundRect(x, top, x + SCROLLBAR_PX, top + thumb, 3f, 3f, barPaint)
+    }
+
+    private companion object {
+        const val SCROLLBAR_PX = 5f
+        const val SCROLLBAR_INSET_PX = 9f
     }
 
     private fun View.cutShort(): Boolean = when (this) {

@@ -29,6 +29,9 @@ import com.anezium.rokidbus.glasses.input.RawKeyEvent
 import com.anezium.rokidbus.glasses.input.RoutedIntent
 import com.anezium.rokidbus.glasses.session.HistoryEntry
 import com.anezium.rokidbus.glasses.session.HomeLayout
+import com.anezium.rokidbus.glasses.session.DrawerMode
+import com.anezium.rokidbus.glasses.session.HomeApps
+import com.anezium.rokidbus.glasses.session.HomeChrome
 import com.anezium.rokidbus.glasses.session.ScrollAccelerator
 import com.anezium.rokidbus.glasses.session.SessionLayout
 import com.anezium.rokidbus.glasses.session.HostScreen
@@ -1463,7 +1466,10 @@ internal object NexusSession {
     private val timeFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
     private val dateFormat = java.text.SimpleDateFormat("EEEE\nd MMMM", java.util.Locale.getDefault())
     private val drawerScroll = ScrollAccelerator()
+    private var drawerMode: DrawerMode = DrawerMode.Browse
+    private var bubble: String? = null
     private const val CLOCK_REFRESH_MS = 30_000L
+    private const val BUBBLE_MS = 700L
 
     /** The user's quick-action approvals as the phone last sent them; none until it does. */
     private val quickPolicy = QuickPolicyState()
@@ -1506,7 +1512,7 @@ internal object NexusSession {
     private val localPages = LocalPages(
         history = { runner.model.history },
         activities = activityFeed::current,
-        applications = ::applications,
+        applications = { if (homeLayout()) HomeApps.arrange(applications(), HomeStore.recents) else applications() },
         providerPagesReady = ::providerPagesReady,
         formatTime = ::formatTime,
         wallClock = System::currentTimeMillis,
@@ -1531,7 +1537,7 @@ internal object NexusSession {
             wallClock = System::currentTimeMillis,
             ownerApp = { owner -> if (ownerLaunchable(owner)) OpenApp(owner, pluginLabel(owner) ?: owner) else null },
             sessionClock = SystemClock::uptimeMillis,
-            favourites = { Favourites.resolve(favourites.keys, applications()) },
+            favourites = { Favourites.resolve(if (homeLayout()) HomeStore.pins(favourites.keys) else favourites.keys, applications()) },
         ),
         clock = SystemClock::uptimeMillis,
         timer = HandlerSessionTimer(main),
@@ -1549,6 +1555,7 @@ internal object NexusSession {
         runOnMain {
             appContext = service.applicationContext
             SessionLayoutPreference.load(service.applicationContext)
+            HomeStore.load(service.applicationContext)
             main.removeCallbacks(clockTick)
             main.postDelayed(clockTick, CLOCK_REFRESH_MS)
             favourites.restore(storedFavourites(service.applicationContext))
@@ -1557,12 +1564,7 @@ internal object NexusSession {
                 abort = { dispatch(SessionEvent.Abort) },
                 log = ::log,
                 screens = { state, status ->
-                    val now = System.currentTimeMillis()
-                    HomeLayout.apply(
-                        SessionLayoutPreference.current, state,
-                        screens.screen(state, status, runner.model.generation, CommandFacts.of(runner.model)),
-                        formatTime(now), dateFormat.format(java.util.Date(now)),
-                    )
+                    HomeLayout.apply(SessionLayoutPreference.current, state, listScreen(state, status), homeChrome(), drawerMode)
                 },
             )
             noticeUnsubscribe?.invoke()
@@ -1948,13 +1950,110 @@ internal object NexusSession {
 
     fun dispatch(event: SessionEvent) {
         runOnMain {
-            if (event is SessionEvent.Step && SessionLayoutPreference.current == SessionLayout.HOME && HomeLayout.drawerShown(runner.state)) {
-                // The reducer takes one item per step; a quick run over the grid is several of them.
-                repeat(drawerScroll.steps(event.delta, event.nowMs)) { runner.dispatch(event) }
-            } else {
+            if (homeLayout() && HomeLayout.drawerShown(runner.state)) drawerInput(event) else {
+                drawerMode = DrawerMode.Browse
                 runner.dispatch(event)
             }
         }
+    }
+
+    private fun homeLayout(): Boolean = SessionLayoutPreference.current == SessionLayout.HOME
+
+    /** What the Applications grid does with a gesture in the home layout; anything it does not take goes to the reducer. */
+    private fun drawerInput(event: SessionEvent) {
+        val frame = (runner.state as? SessionState.InPage)?.frames?.lastOrNull()
+        when (val mode = drawerMode) {
+            is DrawerMode.Index -> when (event) {
+                is SessionEvent.Step -> {
+                    val count = HomeLayout.sections(listScreen(runner.state, null)).size
+                    drawerMode = DrawerMode.Index((mode.selected + event.delta).coerceIn(0, (count - 1).coerceAtLeast(0)))
+                    redraw()
+                }
+                is SessionEvent.Enter -> {
+                    val list = listScreen(runner.state, null)
+                    val section = HomeLayout.sections(list).getOrNull(mode.selected)?.first
+                    val target = section?.let { HomeLayout.firstRowOf(list, it) }
+                    drawerMode = DrawerMode.Browse
+                    if (target != null && frame != null) {
+                        val delta = target - frame.selected
+                        repeat(kotlin.math.abs(delta)) { runner.dispatch(SessionEvent.Step(if (delta > 0) 1 else -1, event.nowMs)) }
+                        flashBubble(section)
+                    }
+                    redraw()
+                }
+                is SessionEvent.Back -> {
+                    drawerMode = DrawerMode.Browse
+                    redraw()
+                }
+                else -> runner.dispatch(event)
+            }
+            DrawerMode.EditPins -> when (event) {
+                is SessionEvent.Enter -> {
+                    val key = frame?.selectedKey
+                    if (key != null && HomeLayout.sectionOf("row:$key") != null) {
+                        HomeStore.setPins(appContext, HomeApps.togglePin(HomeStore.pins(favourites.keys), key))
+                    }
+                    redraw()
+                }
+                is SessionEvent.Back -> {
+                    // The root is built when a session opens, so the new pins show on a fresh one.
+                    drawerMode = DrawerMode.Browse
+                    runner.dispatch(SessionEvent.Abort)
+                    runner.dispatch(SessionEvent.TripleTap(event.nowMs))
+                }
+                is SessionEvent.Step -> step(event)
+                else -> runner.dispatch(event)
+            }
+            DrawerMode.Browse -> when (event) {
+                is SessionEvent.Step -> step(event)
+                is SessionEvent.Enter -> {
+                    frame?.selectedKey?.takeIf { HomeLayout.sectionOf("row:$it") != null }?.let { HomeStore.opened(appContext, it) }
+                    runner.dispatch(event)
+                }
+                else -> runner.dispatch(event)
+            }
+        }
+    }
+
+    /** The reducer takes one item per step; a quick run over the grid is several of them. */
+    private fun step(event: SessionEvent.Step) {
+        val steps = drawerScroll.steps(event.delta, event.nowMs)
+        repeat(steps) { runner.dispatch(event) }
+        if (steps > 1) {
+            val key = (runner.state as? SessionState.InPage)?.frames?.lastOrNull()?.selectedKey
+            key?.let { HomeLayout.sectionOf("row:$it") }?.let(::flashBubble)
+        }
+    }
+
+    private fun flashBubble(text: String) {
+        bubble = text
+        main.removeCallbacks(clearBubble)
+        main.postDelayed(clearBubble, BUBBLE_MS)
+        redraw()
+    }
+
+    private val clearBubble = Runnable {
+        bubble = null
+        redraw()
+    }
+
+    private fun listScreen(state: SessionState, status: SessionStatus?): SessionScreen =
+        screens.screen(state, status, runner.model.generation, CommandFacts.of(runner.model))
+
+    private fun homeChrome(): HomeChrome {
+        val now = System.currentTimeMillis()
+        val battery = appContext?.getSystemService(android.os.BatteryManager::class.java)
+            ?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+        return HomeChrome(
+            time = formatTime(now),
+            date = dateFormat.format(java.util.Date(now)),
+            notifications = runner.model.history.visible(now).size,
+            linked = !runner.model.linkLost,
+            battery = battery,
+            appCount = applications().size,
+            pins = HomeStore.pins(favourites.keys).toSet(),
+            bubble = bubble,
+        )
     }
 
     /** Draws the settled state again: a layout change, or the home's clock turning over. */
@@ -2080,13 +2179,18 @@ internal object NexusSession {
         /** G6: a native app or the hub camera, revalidated now; success closes the session cleanly. */
         private fun launchLocal(effect: SessionEffect.LaunchLocal) {
             val context = appContext
+            when (effect.key) {
+                HomeApps.JUMP_KEY -> return openDrawerMode(DrawerMode.Index())
+                HomeApps.PINS_KEY -> return openDrawerMode(DrawerMode.EditPins)
+            }
+            val key = HomeApps.catalogKey(effect.key)
             val launched = when {
                 context == null -> false
-                effect.key.startsWith(NATIVE_PREFIX) ->
-                    NativeAppsController.launch(context, effect.key.removePrefix(NATIVE_PREFIX)) == null
-                effect.key.startsWith(RokidScreens.KEY_PREFIX) -> RokidScreens.launch(context, effect.key)
-                effect.key.startsWith(PLUGIN_PREFIX) -> {
-                    val id = effect.key.removePrefix(PLUGIN_PREFIX)
+                key.startsWith(NATIVE_PREFIX) ->
+                    NativeAppsController.launch(context, key.removePrefix(NATIVE_PREFIX)) == null
+                key.startsWith(RokidScreens.KEY_PREFIX) -> RokidScreens.launch(context, key)
+                key.startsWith(PLUGIN_PREFIX) -> {
+                    val id = key.removePrefix(PLUGIN_PREFIX)
                     launcherEntries.any { it.id == id } && !GlassesHub.launcherEntryOpensSurface(id) &&
                         GlassesHub.openLauncherEntry(id).startsWith("launcherOpen=true")
                 }
@@ -2094,6 +2198,12 @@ internal object NexusSession {
             }
             log("Session local launch launched=$launched")
             runner.dispatch(SessionEvent.LocalLaunchFinished(effect.key, effect.label, launched))
+        }
+
+        /** A drawer tool was tapped: nothing opens, the grid changes what the next gestures do. */
+        private fun openDrawerMode(mode: DrawerMode) {
+            drawerMode = mode
+            redraw()
         }
 
         private fun attach() {

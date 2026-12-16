@@ -212,6 +212,8 @@ internal class SessionScreenView(
         blockViews.clear()
         blockViews.putAll(nextViews)
         viewport.focus = screen.focusKey?.let(blockViews::get)
+        viewport.scrollbar = screen.scrollbar
+        viewport.marks = screen.blocks.filter { it.key.startsWith("section:") }.mapNotNull { blockViews[it.key] }
         val fit = screen.fit
         viewport.onOverflow = fit?.let {
             { onContentOverflowed?.invoke(SessionEvent.ContentOverflowed(it.frame, it.pageId, it.revision)) }
@@ -261,6 +263,30 @@ internal class SessionScreenView(
         removeCallbacks(fullGlide)
         if (fullMap != null && fullMotion?.moving() == true) postDelayed(fullGlide, FULL_GLIDE_FRAME_MS)
         super.dispatchDraw(canvas)
+        shownScreen?.bubble?.let { drawBubble(canvas, it) }
+    }
+
+    private val bubblePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = PageStyle.mono
+        color = PageStyle.phosphor
+    }
+
+    /** The section a quick scroll reached, large over the middle, on black so the grid does not show through. */
+    private fun drawBubble(canvas: Canvas, text: String) {
+        bubblePaint.textSize = BUBBLE_TEXT_PX
+        val w = bubblePaint.measureText(text) + 2 * BUBBLE_PAD_PX
+        val h = BUBBLE_TEXT_PX + 2 * BUBBLE_PAD_PX
+        val box = android.graphics.RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+        val fill = android.graphics.Paint().apply { color = PageStyle.black }
+        val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = PageStyle.STROKE_PX.toFloat()
+            color = PageStyle.phosphor
+        }
+        canvas.drawRoundRect(box, 20f, 20f, fill)
+        canvas.drawRoundRect(box, 20f, 20f, stroke)
+        canvas.drawText(text, box.centerX(), box.centerY() - (bubblePaint.ascent() + bubblePaint.descent()) / 2, bubblePaint)
     }
 
     override fun onDetachedFromWindow() {
@@ -300,9 +326,14 @@ internal class SessionScreenView(
 
     private companion object {
         const val HEADER_TITLE_PX = 13f
-        const val CLOCK_PX = 48f
+        const val CLOCK_PX = 52f
         const val TILE_HEIGHT_PX = 92
         const val TILE_ICON_PX = 34
+        const val PIN_MARK_PX = 14
+        const val STATUS_ICON_PX = 15
+        const val COMPACT_MARK_PX = 44
+        const val BUBBLE_TEXT_PX = 30f
+        const val BUBBLE_PAD_PX = 26f
         /** The cover on a media card: a mark, not a poster; the title stays the card's figure. */
         const val ARTWORK_PX = 48
         /** About 30 frames a second while the full map moves, and none once it rests. */
@@ -337,6 +368,76 @@ internal class SessionScreenView(
         is ScreenBlock.Ribbon -> LauncherBlocks.ribbon(context, block)
         is ScreenBlock.Clock -> clock(block)
         is ScreenBlock.Tiles -> tiles(block)
+        is ScreenBlock.StatusBar -> statusBar(block)
+    }
+
+    private fun statusBar(block: ScreenBlock.StatusBar): View = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        fun mark(glyph: String) = iconView(context, icons, IconRef.Glyph(glyph), IconTone.REST, STATUS_ICON_PX)?.let {
+            addView(it, LayoutParams(STATUS_ICON_PX, STATUS_ICON_PX).apply { leftMargin = 12; rightMargin = 4 })
+        }
+        fun label(value: String) = addView(PageStyle.text(context, value, PageStyle.CAPTION_PX, PageStyle.muted, PageStyle.mono, 1))
+        iconView(context, icons, IconRef.Place(IconPlace.BELL), IconTone.REST, STATUS_ICON_PX)?.let {
+            addView(it, LayoutParams(STATUS_ICON_PX, STATUS_ICON_PX).apply { rightMargin = 4 })
+        }
+        label(block.notifications.toString())
+        mark(if (block.linked) "link" else "link-off")
+        block.battery?.let {
+            mark("battery")
+            label("$it%")
+        }
+    }
+
+    /**
+     * The home's card: the cover or the owner's mark in a box, the title, one quieter line, and
+     * the owner's name as a tag; the command strip replaces the quieter line while it is bound.
+     */
+    private fun compactCard(block: ScreenBlock.Card): View = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val dashed = block.ended || block.dashed
+        val quiet = dashed || block.offline
+        background = if (dashed) PageStyle.dashedPhosphor(block.selected) else PageStyle.outlined(block.selected)
+        setPadding(10, 8, 12, 8)
+        val markBox = android.widget.FrameLayout(context).apply {
+            background = PageStyle.stroked(PageStyle.dim, radius = 10f)
+            val art = block.artwork
+            val mark: View? = if (art != null) {
+                ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageDrawable(art.drawable(context, if (quiet) PageStyle.muted else PageStyle.phosphor))
+                    clipToOutline = true
+                }
+            } else {
+                iconView(context, icons, block.icon, if (block.selected && !quiet) IconTone.BRIGHT else IconTone.REST, 26)
+            }
+            mark?.let { addView(it, android.widget.FrameLayout.LayoutParams(if (art != null) COMPACT_MARK_PX - 6 else 26, if (art != null) COMPACT_MARK_PX - 6 else 26, Gravity.CENTER)) }
+        }
+        addView(markBox, LayoutParams(COMPACT_MARK_PX, COMPACT_MARK_PX).apply { rightMargin = 12 })
+        val texts = LinearLayout(context).apply {
+            orientation = VERTICAL
+            val title = if (quiet) PageStyle.muted else if (block.selected) PageStyle.phosphor else PageStyle.ink
+            addView(PageStyle.text(context, block.primary, PageStyle.BODY_PX - 1, title, PageStyle.sans, maxLines = 1))
+            val strip = block.commands?.takeIf { it.items.isNotEmpty() }
+            if (strip != null) {
+                addView(CommandStripView(context, icons).apply { bind(strip) }, LayoutParams(LayoutParams.MATCH_PARENT, CommandStripView.HEIGHT_PX).apply { topMargin = 6 })
+            } else {
+                val line = listOfNotNull(block.secondary?.takeIf(String::isNotBlank), block.tertiary?.takeIf { block.offline }).joinToString(" · ")
+                if (line.isNotBlank()) addView(PageStyle.text(context, line, PageStyle.CAPTION_PX, PageStyle.muted, PageStyle.sans, maxLines = 1).apply { setPadding(0, 3, 0, 0) })
+            }
+        }
+        addView(texts, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        val tag = block.label.substringBefore(" · ").takeIf(String::isNotBlank)
+        tag?.let {
+            addView(
+                PageStyle.text(context, it, 10f, if (quiet) PageStyle.muted else PageStyle.phosphor, PageStyle.mono, 1, 0.12f).apply {
+                    background = PageStyle.stroked(PageStyle.dim, radius = 6f, width = 1)
+                    setPadding(6, 2, 6, 2)
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = 8 },
+            )
+        }
     }
 
     private fun clock(block: ScreenBlock.Clock): View = LinearLayout(context).apply {
@@ -356,25 +457,74 @@ internal class SessionScreenView(
         orientation = HORIZONTAL
         for (slot in 0 until block.columns) {
             val tile = block.tiles.getOrNull(slot)
-            val view = if (tile == null) View(context) else tile(tile)
-            addView(view, LayoutParams(0, TILE_HEIGHT_PX, 1f).apply { if (slot > 0) leftMargin = PageStyle.GAP_PX })
+            val view = when {
+                tile == null -> View(context)
+                block.inline -> inlineTile(tile)
+                else -> tile(tile, block.outlined)
+            }
+            val height = if (block.inline) PageStyle.ROW_MIN_HEIGHT_PX + 4 else TILE_HEIGHT_PX
+            addView(view, LayoutParams(0, height, 1f).apply { if (slot > 0) leftMargin = PageStyle.GAP_PX })
         }
     }
 
-    private fun tile(tile: Tile): View = LinearLayout(context).apply {
-        orientation = VERTICAL
-        gravity = Gravity.CENTER
-        background = PageStyle.outlined(tile.selected)
-        setPadding(6, 6, 6, 6)
+    private fun tileColor(tile: Tile): Int = when {
+        !tile.enabled -> PageStyle.muted
+        tile.selected -> PageStyle.phosphor
+        else -> PageStyle.ink
+    }
+
+    private fun tileIcon(tile: Tile, sizePx: Int): ImageView? {
         val tone = if (tile.selected && tile.enabled) IconTone.BRIGHT else IconTone.REST
-        val icon = iconView(context, icons, tile.icon ?: IconRef.Place(IconPlace.GRID), tone, TILE_ICON_PX)
-        icon?.let { addView(it, LayoutParams(TILE_ICON_PX, TILE_ICON_PX).apply { bottomMargin = 6 }) }
-        val color = when {
-            !tile.enabled -> PageStyle.muted
-            tile.selected -> PageStyle.phosphor
-            else -> PageStyle.ink
+        val ref = tile.icon ?: IconRef.Place(IconPlace.GRID)
+        return iconView(context, icons, ref, tone, sizePx)?.also {
+            // A native app's coloured icon would be the only colour on the HUD: its light is kept, in green.
+            if (ref is IconRef.Native) it.colorFilter = monochrome(IconTint.colorOf(tone))
         }
-        addView(PageStyle.text(context, tile.label, PageStyle.CAPTION_PX, color, PageStyle.sans, maxLines = 1).apply { gravity = Gravity.CENTER })
+    }
+
+    private fun inlineTile(tile: Tile): View = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = PageStyle.outlined(tile.selected)
+        setPadding(PageStyle.ROW_PADDING_PX, 0, PageStyle.ROW_PADDING_PX, 0)
+        tileIcon(tile, PageStyle.ROW_ICON_PX)?.let { addView(it, LayoutParams(PageStyle.ROW_ICON_PX, PageStyle.ROW_ICON_PX).apply { rightMargin = 10 }) }
+        addView(PageStyle.text(context, tile.label, PageStyle.BODY_PX, tileColor(tile), PageStyle.sans, maxLines = 1), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        tile.badge?.let { addView(PageStyle.text(context, it, PageStyle.CAPTION_PX, PageStyle.muted, PageStyle.mono, 1).apply { setPadding(8, 0, 0, 0) }) }
+    }
+
+    private fun tile(tile: Tile, outlined: Boolean = true): View = android.widget.FrameLayout(context).apply {
+        // An unoutlined grid shows only the focus, so many apps read as one quiet field.
+        background = if (outlined || tile.selected) PageStyle.outlined(tile.selected) else PageStyle.stroked(PageStyle.black)
+        addView(
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(6, 6, 6, 6)
+                tileIcon(tile, TILE_ICON_PX)?.let { addView(it, LayoutParams(TILE_ICON_PX, TILE_ICON_PX).apply { bottomMargin = 6 }) }
+                addView(PageStyle.text(context, tile.label, PageStyle.CAPTION_PX, tileColor(tile), PageStyle.sans, maxLines = 1).apply { gravity = Gravity.CENTER })
+                tile.caption?.let {
+                    addView(
+                        PageStyle.text(context, it, 9f, PageStyle.dim, PageStyle.mono, 1, 0.14f).apply { gravity = Gravity.CENTER; setPadding(0, 2, 0, 0) },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+                    )
+                }
+            },
+            android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
+        if (tile.pinned) {
+            iconView(context, icons, IconRef.Glyph("home-pin"), if (tile.selected) IconTone.BRIGHT else IconTone.REST, PIN_MARK_PX)?.let {
+                addView(it, android.widget.FrameLayout.LayoutParams(PIN_MARK_PX, PIN_MARK_PX, Gravity.TOP or Gravity.END).apply { topMargin = 6; rightMargin = 8 })
+            }
+        }
+    }
+
+    /** Keeps an icon's light and drops its hue: each pixel's luminance, as [color]. */
+    private fun monochrome(color: Int): android.graphics.ColorMatrixColorFilter {
+        val r = android.graphics.Color.red(color) / 255f
+        val g = android.graphics.Color.green(color) / 255f
+        val b = android.graphics.Color.blue(color) / 255f
+        fun row(k: Float) = floatArrayOf(0.299f * k, 0.587f * k, 0.114f * k, 0f, 0f)
+        return android.graphics.ColorMatrixColorFilter(row(r) + row(g) + row(b) + floatArrayOf(0f, 0f, 0f, 1f, 0f))
     }
 
     /**
@@ -386,6 +536,7 @@ internal class SessionScreenView(
      * commands follow, the focused one outlined.
      */
     private fun card(block: ScreenBlock.Card): View {
+        if (block.compact) return compactCard(block)
         if (block.artwork != null) return artworkCard(block)
         return LinearLayout(context).apply {
         orientation = VERTICAL

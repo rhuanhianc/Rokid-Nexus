@@ -241,7 +241,8 @@ internal class LocalPages(
                 target = PageTarget.Page(RootStops.APPLICATIONS_PAGE_ID, JSONObject().put(PARAM_FROM, next).toString()),
             )
         }
-        return LocalPage(TITLE_APPLICATIONS, PageBody.SelectableList(rows + listOfNotNull(more), emptyText = "No applications"), actions)
+        // A recent entry opens through its original's action: one action, two rows.
+        return LocalPage(TITLE_APPLICATIONS, PageBody.SelectableList(rows + listOfNotNull(more), emptyText = "No applications"), actions.distinctBy { it.first })
     }
 
     private fun encode(correlation: PageCorrelation, page: LocalPage, live: Boolean): JSONObject =

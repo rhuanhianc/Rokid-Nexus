@@ -71,6 +71,12 @@ internal data class Tile(
     val icon: IconRef?,
     val selected: Boolean,
     val enabled: Boolean = true,
+    /** A count drawn at the tile's end: unread notifications, installed apps. */
+    val badge: String? = null,
+    /** The entry is one of the home's pins. */
+    val pinned: Boolean = false,
+    /** A small line under the label: where a recent entry comes from. */
+    val caption: String? = null,
 )
 
 /** One block of the viewport, top to bottom. [key] names it across renders. */
@@ -80,8 +86,21 @@ internal sealed interface ScreenBlock {
     /** The home layout's clock: the time as a large figure and the date beside it. */
     data class Clock(override val key: String, val time: String, val date: String) : ScreenBlock
 
-    /** A row of up to [columns] icon tiles; a short row keeps the tiles their full-row width. */
-    data class Tiles(override val key: String, val tiles: List<Tile>, val columns: Int) : ScreenBlock
+    /**
+     * A row of up to [columns] tiles; a short row keeps the tiles their full-row width. An
+     * [inline] tile is a short outlined row of mark, label and badge rather than a mark over a label.
+     */
+    data class Tiles(
+        override val key: String,
+        val tiles: List<Tile>,
+        val columns: Int,
+        val inline: Boolean = false,
+        /** False draws only the selected tile's outline. */
+        val outlined: Boolean = true,
+    ) : ScreenBlock
+
+    /** The home's status line: unread notifications, the phone link and the glasses' battery. */
+    data class StatusBar(override val key: String, val notifications: Int, val linked: Boolean, val battery: Int?) : ScreenBlock
 
     /**
      * A root card: fixed lines, fixed size, whatever its values become. [tertiary] is a third,
@@ -105,6 +124,8 @@ internal sealed interface ScreenBlock {
         val dashed: Boolean = false,
         val commands: CommandStrip? = null,
         val artwork: com.anezium.rokidbus.shared.LauncherArtwork? = null,
+        /** The home layout's one-line card: mark, title, one quieter line and the owner as a tag. */
+        val compact: Boolean = false,
     ) : ScreenBlock
 
     /**
@@ -321,6 +342,10 @@ internal data class SessionScreen(
     val footer: InlineFooter? = null,
     /** The full-map excursion: no header, no hint, the viewport is the whole HUD. */
     val chromeless: Boolean = false,
+    /** A word drawn large over the middle for a moment: the section a quick scroll reached. */
+    val bubble: String? = null,
+    /** The viewport draws where it is in a long column, with a tick at each section caption. */
+    val scrollbar: Boolean = false,
 )
 
 /**
