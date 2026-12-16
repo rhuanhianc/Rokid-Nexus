@@ -1469,9 +1469,12 @@ internal object NexusSession {
     private var drawerMode: DrawerMode = DrawerMode.Browse
     private var holdRender = false
     private var appCount: Int? = null
+    private var battery: Int? = null
+    private var batteryReadAt = Long.MIN_VALUE / 2
     private var bubble: String? = null
     private const val CLOCK_REFRESH_MS = 30_000L
     private const val BUBBLE_MS = 700L
+    private const val BATTERY_REFRESH_MS = 60_000L
 
     /** The user's quick-action approvals as the phone last sent them; none until it does. */
     private val quickPolicy = QuickPolicyState()
@@ -2056,8 +2059,12 @@ internal object NexusSession {
 
     private fun homeChrome(): HomeChrome {
         val now = System.currentTimeMillis()
-        val battery = appContext?.getSystemService(android.os.BatteryManager::class.java)
-            ?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+        // The battery service answers slowly on the glasses; a level a minute old is still right.
+        if (now - batteryReadAt > BATTERY_REFRESH_MS) {
+            batteryReadAt = now
+            battery = appContext?.getSystemService(android.os.BatteryManager::class.java)
+                ?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+        }
         return HomeChrome(
             time = formatTime(now),
             date = dateFormat.format(java.util.Date(now)),
