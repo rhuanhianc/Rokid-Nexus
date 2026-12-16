@@ -140,6 +140,7 @@ internal class SessionScreenView(
     }
 
     fun show(screen: SessionScreen) {
+        val previous = shownScreen?.blocks?.associateBy { it.key }.orEmpty()
         shownScreen = screen
         val chromeless = screen.chromeless
         val title = screen.header?.title
@@ -192,6 +193,8 @@ internal class SessionScreenView(
                 block is ScreenBlock.Map -> LauncherBlocks.map(context, block, blockViews[block.key], leaseFactory)
                 block is ScreenBlock.Media -> (blockViews[block.key] as? MediaPlayerBlockView)
                     ?.apply { bind(block) } ?: LauncherBlocks.media(context, icons, block)
+                // The home's blocks hold no state of their own: an unchanged one keeps its view.
+                block.reusable() && previous[block.key] == block -> blockViews[block.key] ?: viewFor(block, chromeless)
                 else -> viewFor(block, chromeless)
             }
             block.key to view
@@ -370,6 +373,10 @@ internal class SessionScreenView(
         is ScreenBlock.Tiles -> tiles(block)
         is ScreenBlock.StatusBar -> statusBar(block)
     }
+
+    private fun ScreenBlock.reusable(): Boolean =
+        this is ScreenBlock.Tiles || this is ScreenBlock.Clock || this is ScreenBlock.StatusBar ||
+            (this is ScreenBlock.Text && key.startsWith("section:"))
 
     private fun statusBar(block: ScreenBlock.StatusBar): View = LinearLayout(context).apply {
         orientation = HORIZONTAL

@@ -110,6 +110,8 @@ internal object HomeLayout {
     fun apply(layout: SessionLayout, state: SessionState, screen: SessionScreen, chrome: HomeChrome, mode: DrawerMode = DrawerMode.Browse): SessionScreen =
         when {
             layout == SessionLayout.LIST -> screen
+            // Opening a plugin keeps the screen it was opened from, drawn as that screen.
+            state is SessionState.Launching -> apply(layout, state.previous, screen, chrome, mode)
             state is SessionState.Root -> root(screen, chrome)
             drawerShown(state) -> when (mode) {
                 is DrawerMode.Index -> index(screen, mode.selected)

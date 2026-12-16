@@ -33,10 +33,10 @@ class RokidScreensTest {
 
     @Test
     fun onlyInstalledExportedScreensAreAvailable() {
-        val (translate, music, camera) = RokidScreens.screens.let { s -> Triple(s[0], s[3], s[5]) }
+        val (translate, music, gallery) = RokidScreens.screens.let { s -> Triple(s[0], s[3], s[5]) }
         install(translate, exported = true)
         install(music, exported = true)
-        install(camera, exported = false)
+        install(gallery, exported = false)
 
         assertEquals(listOf(translate, music), RokidScreens.available(context))
     }

@@ -57,6 +57,16 @@ class HomeLayoutTest {
     }
 
     @Test
+    fun openingFromTheHomeKeepsTheHomeOnScreen() {
+        val screen = SessionScreen(ScreenHeader("NEXUS"), listOf(row(RootStops.APPLICATIONS_PAGE_ID)), null, status = "Opening Paseo…")
+        val launching = SessionState.Launching("paseo", token = 1, deadlineMs = 0, previous = SessionState.Root(emptyList()))
+        val shown = HomeLayout.apply(SessionLayout.HOME, launching, screen, chrome)
+        assertNull(shown.header)
+        assertEquals(HomeLayout.STATUS_KEY, shown.blocks.first().key)
+        assertEquals("Opening Paseo…", shown.status)
+    }
+
+    @Test
     fun aSelectedPlaceFocusesItsTileRow() {
         val screen = SessionScreen(null, listOf(row(RootStops.NOTIFICATIONS_PAGE_ID), row(RootStops.APPLICATIONS_PAGE_ID, selected = true)), null, focusKey = RootStops.APPLICATIONS_PAGE_ID)
         assertEquals("tiles:places", HomeLayout.root(screen, chrome).focusKey)

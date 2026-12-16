@@ -1467,6 +1467,8 @@ internal object NexusSession {
     private val dateFormat = java.text.SimpleDateFormat("EEEE\nd MMMM", java.util.Locale.getDefault())
     private val drawerScroll = ScrollAccelerator()
     private var drawerMode: DrawerMode = DrawerMode.Browse
+    private var holdRender = false
+    private var appCount: Int? = null
     private var bubble: String? = null
     private const val CLOCK_REFRESH_MS = 30_000L
     private const val BUBBLE_MS = 700L
@@ -1976,7 +1978,12 @@ internal object NexusSession {
                     drawerMode = DrawerMode.Browse
                     if (target != null && frame != null) {
                         val delta = target - frame.selected
-                        repeat(kotlin.math.abs(delta)) { runner.dispatch(SessionEvent.Step(if (delta > 0) 1 else -1, event.nowMs)) }
+                        holdRender = true
+                        try {
+                            repeat(kotlin.math.abs(delta)) { runner.dispatch(SessionEvent.Step(if (delta > 0) 1 else -1, event.nowMs)) }
+                        } finally {
+                            holdRender = false
+                        }
                         flashBubble(section)
                     }
                     redraw()
@@ -2015,14 +2022,21 @@ internal object NexusSession {
         }
     }
 
-    /** The reducer takes one item per step; a quick run over the grid is several of them. */
+    /** The reducer takes one item per step; a quick run over the grid is several of them, drawn once. */
     private fun step(event: SessionEvent.Step) {
         val steps = drawerScroll.steps(event.delta, event.nowMs)
-        repeat(steps) { runner.dispatch(event) }
-        if (steps > 1) {
-            val key = (runner.state as? SessionState.InPage)?.frames?.lastOrNull()?.selectedKey
-            key?.let { HomeLayout.sectionOf("row:$it") }?.let(::flashBubble)
+        holdRender = true
+        try {
+            repeat(steps) { runner.dispatch(event) }
+        } finally {
+            holdRender = false
         }
+        val section = if (steps > 1) {
+            (runner.state as? SessionState.InPage)?.frames?.lastOrNull()?.selectedKey?.let { HomeLayout.sectionOf("row:$it") }
+        } else {
+            null
+        }
+        if (section != null) flashBubble(section) else redraw()
     }
 
     private fun flashBubble(text: String) {
@@ -2050,7 +2064,8 @@ internal object NexusSession {
             notifications = runner.model.history.visible(now).size,
             linked = !runner.model.linkLost,
             battery = battery,
-            appCount = applications().size,
+            // The catalog asks the package manager; once per session is enough for a count.
+            appCount = appCount ?: applications().size.also { appCount = it },
             pins = HomeStore.pins(favourites.keys).toSet(),
             bubble = bubble,
         )
@@ -2116,7 +2131,7 @@ internal object NexusSession {
                 status = null
             }
             renderedState = model.state
-            host?.render(model.state, status)
+            if (!holdRender) host?.render(model.state, status)
             acknowledgeFocus(model)
             // The display page's swiped size is previewed on the island while it is open, and
             // only then: saving, Back, a pop or the session closing all end the preview.
@@ -2208,6 +2223,7 @@ internal object NexusSession {
 
         private fun attach() {
             status = null
+            appCount = null
             val current = host
             if (current == null) {
                 log("session opened without a service window; closing it")

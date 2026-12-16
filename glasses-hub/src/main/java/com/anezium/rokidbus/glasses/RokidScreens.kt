@@ -11,7 +11,9 @@ import android.content.pm.PackageManager
  * exported by `com.rokid.os.sprite.launcher` on RV101 firmware; a firmware that lacks one, or no
  * longer exports it, simply leaves it out of the catalog.
  *
- * Closing one of them lands on the Rokid home, the task they live in, not on the session.
+ * Closing one of them lands on the Rokid home, the task they live in, not on the session. The
+ * camera page is left out: it is the capture scene the temple button drives, and opened on its
+ * own it stays black.
  */
 internal object RokidScreens {
     const val PACKAGE = "com.rokid.os.sprite.launcher"
@@ -27,7 +29,6 @@ internal object RokidScreens {
         Screen("teleprompter", "Teleprompter", ".page.wordtips.WordTipsPageActivity", "teleprompter"),
         Screen("music", "Music", ".page.music.MusicPageActivity", "play"),
         Screen("navigation", "Navigation", ".page.navigation.NavigationOverseaPageActivity", "straight"),
-        Screen("camera", "Rokid Camera", ".page.camera.CameraPageActivity", "camera"),
         Screen("gallery", "Gallery", ".page.gallery.StorageImageShowActivity", "gallery"),
         Screen("settings", "Rokid Settings", ".setting.SettingPageActivity", "settings"),
     )
